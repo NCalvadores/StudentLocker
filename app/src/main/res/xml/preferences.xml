@@ -11,9 +11,17 @@
             app:useSimpleSummaryProvider="true" />
 
         <SwitchPreferenceCompat
-            app:key="notifications"
-            app:title="Notifications"
-            app:summary="Receive app notifications" />
+            app:key="auto_sync"
+            app:title="@string/auto_sync_title"
+            app:summary="@string/auto_sync_summary"
+            app:defaultValue="true" />
+    </PreferenceCategory>
+
+    <PreferenceCategory app:title="@string/storage_and_cache">
+        <Preference
+            app:key="pref_clear_cache"
+            app:title="@string/clear_cache_title"
+            app:summary="@string/clear_cache_calculating" />
     </PreferenceCategory>
 
     <PreferenceCategory app:title="Version">
@@ -21,6 +29,12 @@
             app:key="pref_about"
             app:title="About Student Locker"
             app:summary="Version 1.0" />
+    </PreferenceCategory>
+    <PreferenceCategory app:title="Note">
+        <Preference
+            app:key="pref_note"
+            app:summary="@string/pref_note_summary"
+            app:title="@string/pref_note_title" />
     </PreferenceCategory>
 
 </PreferenceScreen>
