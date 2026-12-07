@@ -20,6 +20,7 @@ import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.fragment.app.Fragment;
+import androidx.preference.PreferenceManager;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
@@ -450,6 +451,14 @@ public class HomeFragment extends Fragment {
         FirebaseUser currentUser = FirebaseAuth.getInstance().getCurrentUser();
         if (currentUser == null) {
             Toast.makeText(requireContext(), "Saved locally in '" + activeCategory + "'. Sign in to upload to cloud.", Toast.LENGTH_SHORT).show();
+            return;
+        }
+
+        SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(requireContext());
+        boolean autoSyncEnabled = prefs.getBoolean("auto_sync", true);
+        if (!autoSyncEnabled) {
+            persistCloudMetadata(fileName, localFile, "", fileSize, uri, false);
+            Toast.makeText(requireContext(), getString(R.string.auto_sync_off_notice, activeCategory), Toast.LENGTH_SHORT).show();
             return;
         }
 

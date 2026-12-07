@@ -237,6 +237,17 @@ public class LocalFileManager {
     }
 
     /**
+     * Clears all local files and subdirectories stored in the locker directory.
+     * @return true if successful or directory did not exist.
+     */
+    public boolean clearAllLocalFiles() {
+        File lockerDir = getLockerDir();
+        if (!lockerDir.exists()) return true;
+        deleteContentsRecursively(lockerDir);
+        return true;
+    }
+
+    /**
      * Renames a local directory under the locker folder.
      */
     public boolean renameLocalFolder(@NonNull String oldFolderName, @NonNull String newFolderName) {

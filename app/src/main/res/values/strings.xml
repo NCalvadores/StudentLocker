@@ -33,11 +33,25 @@
     <string name="signed_in_success">Signed in successfully</string>
     <string name="signed_out_success">Signed out successfully</string>
     <string name="dark_mode">Dark Mode</string>
-    <string name="notifications">Notifications</string>
+    <string name="auto_sync_title">Auto Cloud Sync</string>
+    <string name="auto_sync_summary">Automatically upload local files to Cloud Locker</string>
+    <string name="auto_sync_enabled">Auto Cloud Sync enabled</string>
+    <string name="auto_sync_disabled">Auto Cloud Sync disabled</string>
+    <string name="auto_sync_off_notice">Saved locally in \'%1$s\'. (Auto Cloud Sync is disabled)</string>
+    <string name="storage_and_cache">Storage &amp; Cache</string>
+    <string name="clear_cache_title">Clear App Cache</string>
+    <string name="clear_cache_calculating">Calculating cache size…</string>
+    <string name="clear_cache_summary_fmt">Cached files size: %1$s. Tap to clear.</string>
+    <string name="clear_cache_dialog_title">Clear Cache</string>
+    <string name="clear_cache_dialog_message">Are you sure you want to clear temporary cache files? This will free up storage space without deleting your saved locker documents.</string>
+    <string name="clear_cache_success">Cache cleared successfully</string>
     <string name="about_student_locker">About Student Locker</string>
     <string name="version">Version 1.0</string>
     <string name="cloud_icon">Cloud Icon</string>
     <string name="no_recent_files">No documents synced yet. Tap Upload File above to add your first document!</string>
     <string name="no_categories">No categories created yet.</string>
     <string name="no_files_found">No documents found. Tap + to upload your first document!</string>
+    <string name="pref_note_title">How Login Works</string>
+    <string name="pref_note_summary">Signing in with your account keeps your local files. Switching accounts will clear previous local data for privacy.</string>
+    <string name="pref_note_dialog_message">How Account &amp; Local Storage Sync Works:\n\n• Same Account: Logging back into the same Google account keeps all your local files and syncs with Cloud Locker.\n\n• Switching Accounts: Logging into a different account automatically deletes local files from the previous user to protect your data privacy.\n\n• Signing Out: Signing out keeps your local files on device until a different user logs in.</string>
 </resources>
