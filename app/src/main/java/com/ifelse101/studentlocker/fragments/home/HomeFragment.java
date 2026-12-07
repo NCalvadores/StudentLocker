@@ -48,7 +48,9 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
+@SuppressWarnings({"TextBlockMigration", "ReassignedVariable", "SetTextI18n", "IfCanBeSwitch"})
 public class HomeFragment extends Fragment {
 
     private static final String TAG = "HomeFragment";
@@ -142,9 +144,7 @@ public class HomeFragment extends Fragment {
         recentFileAdapter = new RecentFileAdapter();
         rvRecentFiles.setLayoutManager(new LinearLayoutManager(requireContext()));
         rvRecentFiles.setAdapter(recentFileAdapter);
-        recentFileAdapter.setOnFileClickListener(file -> {
-            FileOpenHelper.open(this, file);
-        });
+        recentFileAdapter.setOnFileClickListener(file -> FileOpenHelper.open(this, file));
 
         categoryAdapter = new CategoryAdapter();
         rvCategories.setLayoutManager(new LinearLayoutManager(requireContext(), RecyclerView.HORIZONTAL, false));
@@ -297,9 +297,7 @@ public class HomeFragment extends Fragment {
             rvCategories.setVisibility(View.VISIBLE);
 
             List<CategoryModel> categories = new ArrayList<>();
-            for (Map.Entry<String, Integer> entry : categoryCounts.entrySet()) {
-                categories.add(new CategoryModel(entry.getKey(), entry.getValue()));
-            }
+            categoryCounts.forEach((key, count) -> categories.add(new CategoryModel(key, count)));
             categoryAdapter.setCategories(categories);
         }
     }
@@ -347,7 +345,7 @@ public class HomeFragment extends Fragment {
         // Count documents per category
         for (FileModel f : files) {
             String cat = f.getCategory() != null && !f.getCategory().trim().isEmpty() ? f.getCategory().trim() : FileModel.DEFAULT_CATEGORY;
-            categoryCounts.put(cat, categoryCounts.getOrDefault(cat, 0) + 1);
+            categoryCounts.merge(cat, 1, Integer::sum);
         }
         return categoryCounts;
     }
@@ -499,7 +497,7 @@ public class HomeFragment extends Fragment {
         FileModel fileModel = new FileModel();
         fileModel.setFileName(fileName);
         fileModel.setLocalPath(localFile.getAbsolutePath());
-        fileModel.setDownloadUrl(downloadUrl != null ? downloadUrl : "");
+        fileModel.setDownloadUrl(Objects.requireNonNullElse(downloadUrl, ""));
         fileModel.setSizeBytes(finalFileSize);
         fileModel.setMimeType(requireContext().getContentResolver().getType(sourceUri));
         fileModel.setCategory(activeCategory);
@@ -548,7 +546,7 @@ public class HomeFragment extends Fragment {
                 }
             }
         }
-        return name != null ? name : "file_" + System.currentTimeMillis();
+        return Objects.requireNonNullElseGet(name, () -> "file_" + System.currentTimeMillis());
     }
 
     private long getFileSizeFromUri(Uri uri) {
@@ -599,27 +597,26 @@ public class HomeFragment extends Fragment {
         }
 
         if (lastSyncTimestamp > 0) {
-            long elapsedMs = System.currentTimeMillis() - lastSyncTimestamp;
-            long seconds = Math.max(0, elapsedMs / 1000);
-            String timeAgo;
-            if (seconds < 5) {
-                timeAgo = "Updated just now";
-            } else if (seconds < 60) {
-                timeAgo = "Updated " + seconds + "s ago";
-            } else if (seconds < 3600) {
-                long minutes = seconds / 60;
-                timeAgo = "Updated " + minutes + "m ago";
-            } else if (seconds < 86400) {
-                long hours = seconds / 3600;
-                timeAgo = "Updated " + hours + "h ago";
-            } else {
-                long days = seconds / 86400;
-                timeAgo = "Updated " + days + "d ago";
-            }
-
+            String timeAgo = formatTimeAgo(lastSyncTimestamp);
             tvSyncStatus.setText("Cloud Synced • " + timeAgo);
         } else {
             tvSyncStatus.setText(getString(R.string.cloud_synced));
+        }
+    }
+
+    private String formatTimeAgo(long timestamp) {
+        long elapsedMs = System.currentTimeMillis() - timestamp;
+        long seconds = Math.max(0, elapsedMs / 1000);
+        if (seconds < 5) {
+            return "Updated just now";
+        } else if (seconds < 60) {
+            return "Updated " + seconds + "s ago";
+        } else if (seconds < 3600) {
+            return "Updated " + (seconds / 60) + "m ago";
+        } else if (seconds < 86400) {
+            return "Updated " + (seconds / 3600) + "h ago";
+        } else {
+            return "Updated " + (seconds / 86400) + "d ago";
         }
     }
 

@@ -5,15 +5,15 @@ import android.content.SharedPreferences;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.CancellationSignal;
+import android.text.format.Formatter;
 import android.util.Log;
 import android.view.View;
 import android.widget.TextView;
 import android.widget.Toast;
-import androidx.annotation.StringRes;
-import androidx.credentials.exceptions.GetCredentialCancellationException;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.annotation.StringRes;
 import androidx.core.content.ContextCompat;
 import androidx.credentials.ClearCredentialStateRequest;
 import androidx.credentials.Credential;
@@ -23,14 +23,13 @@ import androidx.credentials.CustomCredential;
 import androidx.credentials.GetCredentialRequest;
 import androidx.credentials.GetCredentialResponse;
 import androidx.credentials.exceptions.ClearCredentialException;
+import androidx.credentials.exceptions.GetCredentialCancellationException;
 import androidx.credentials.exceptions.GetCredentialException;
 import androidx.fragment.app.Fragment;
-import android.text.format.Formatter;
 import androidx.preference.ListPreference;
 import androidx.preference.Preference;
 import androidx.preference.PreferenceFragmentCompat;
 import androidx.preference.SwitchPreferenceCompat;
-import java.io.File;
 
 import com.bumptech.glide.Glide;
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption;
@@ -42,18 +41,22 @@ import com.google.firebase.auth.AuthCredential;
 import com.google.firebase.auth.FirebaseAuth;
 import com.google.firebase.auth.FirebaseUser;
 import com.google.firebase.auth.GoogleAuthProvider;
-
 import com.ifelse101.studentlocker.R;
 import com.ifelse101.studentlocker.data.local.LocalFileManager;
+
+import java.io.File;
+import java.util.Objects;
 
 /**
  * Fragment responsible for user account authentication (Google Sign-In / Firebase Auth),
  * profile header display, user session restoration, and displaying the Preferences list
  * defined in preferences.xml (theme, auto-sync, clear cache, about).
  */
+@SuppressWarnings({"TextBlockMigration", "ReassignedVariable"})
 public class SettingsFragment extends Fragment {
 
     // Logcat debugging tag
+    @SuppressWarnings("TextBlockMigration")
     private static final String TAG = "SignIn";
     // Shared preference file name for tracking user session
     private static final String PREF_USER_SESSION = "user_session_prefs";
@@ -127,6 +130,7 @@ public class SettingsFragment extends Fragment {
      *
      * @return true if safe to touch UI elements, false otherwise.
      */
+    @SuppressWarnings("BooleanMethodIsAlwaysInverted")
     private boolean isUiAlive() {
         return isAdded() && getView() != null;
     }
@@ -213,7 +217,7 @@ public class SettingsFragment extends Fragment {
         credentialManager.getCredentialAsync(
                 requireContext(), request, new CancellationSignal(),
                 ContextCompat.getMainExecutor(requireContext()),
-                new CredentialManagerCallback<GetCredentialResponse, GetCredentialException>() {
+                new CredentialManagerCallback<>() {
                     @Override
                     public void onResult(GetCredentialResponse result) {
                         if (!isUiAlive()) return;
@@ -249,8 +253,8 @@ public class SettingsFragment extends Fragment {
         }
 
         try {
-            GoogleIdTokenCredential google =
-                    GoogleIdTokenCredential.createFrom(((CustomCredential) credential).getData());
+            CustomCredential customCredential = (CustomCredential) credential;
+            GoogleIdTokenCredential google = GoogleIdTokenCredential.createFrom(customCredential.getData());
             signInToFirebase(google.getIdToken());
         } catch (Exception e) {
             setSigningIn(false);
@@ -300,7 +304,7 @@ public class SettingsFragment extends Fragment {
                 requireContext().getSharedPreferences(PREF_USER_SESSION, Context.MODE_PRIVATE);
         String lastUid = prefs.getString(KEY_LAST_USER_ID, null);
 
-        if (lastUid != null && !lastUid.equals(newUid)) {
+        if (lastUid != null && !Objects.equals(lastUid, newUid)) {
             Log.d(TAG, "Different user signed in. Clearing local files from previous user.");
             LocalFileManager localFileManager = new LocalFileManager(requireContext());
             localFileManager.clearAllLocalFiles();
@@ -327,7 +331,7 @@ public class SettingsFragment extends Fragment {
         credentialManager.clearCredentialStateAsync(
                 new ClearCredentialStateRequest(), new CancellationSignal(),
                 ContextCompat.getMainExecutor(requireContext()),
-                new CredentialManagerCallback<Void, ClearCredentialException>() {
+                new CredentialManagerCallback<>() {
                     @Override
                     public void onResult(Void result) { }
 
@@ -347,8 +351,8 @@ public class SettingsFragment extends Fragment {
      */
     private void showUser(@Nullable String name, @Nullable String email, @Nullable Uri photoUrl) {
         isSignedIn = true;
-        tvName.setText(name != null ? name : getString(R.string.default_user_name));
-        tvEmail.setText(email != null ? email : "");
+        tvName.setText(Objects.requireNonNullElseGet(name, () -> getString(R.string.default_user_name)));
+        tvEmail.setText(Objects.requireNonNullElse(email, ""));
         btnAuth.setText(R.string.sign_out);
 
         Glide.with(this)
@@ -435,7 +439,7 @@ public class SettingsFragment extends Fragment {
             ListPreference themeMode = findPreference("theme_mode");
             if (themeMode != null) {
                 themeMode.setOnPreferenceChangeListener((preference, newValue) -> {
-                    ThemeManager.applyTheme(String.valueOf(newValue));
+                    ThemeManager.applyTheme((String) newValue);
                     return true;
                 });
 
@@ -449,7 +453,7 @@ public class SettingsFragment extends Fragment {
             SwitchPreferenceCompat autoSync = findPreference("auto_sync");
             if (autoSync != null) {
                 autoSync.setOnPreferenceChangeListener((preference, newValue) -> {
-                    boolean enabled = Boolean.TRUE.equals(newValue);
+                    boolean enabled = Objects.equals(Boolean.TRUE, newValue);
                     Toast.makeText(requireContext(),
                             enabled ? R.string.auto_sync_enabled : R.string.auto_sync_disabled,
                             Toast.LENGTH_SHORT).show();
@@ -491,21 +495,17 @@ public class SettingsFragment extends Fragment {
          * @param dir Directory file object.
          * @return Cumulative byte count.
          */
+        @SuppressWarnings("ReassignedVariable")
         private long getFolderSize(File dir) {
-            long size = 0;
-            if (dir != null && dir.exists()) {
-                File[] files = dir.listFiles();
-                if (files != null) {
-                    for (File file : files) {
-                        if (file.isDirectory()) {
-                            size += getFolderSize(file);
-                        } else {
-                            size += file.length();
-                        }
-                    }
-                }
+            if (dir == null || !dir.exists()) return 0;
+            File[] files = dir.listFiles();
+            if (files == null) return 0;
+
+            long total = 0;
+            for (File file : files) {
+                total += file.isDirectory() ? getFolderSize(file) : file.length();
             }
-            return size;
+            return total;
         }
 
         /**
@@ -534,7 +534,10 @@ public class SettingsFragment extends Fragment {
                     if (file.isDirectory()) {
                         deleteContents(file);
                     }
-                    file.delete();
+                    boolean deleted = file.delete();
+                    if (!deleted) {
+                        Log.w(TAG, "Failed to delete cache file: " + file.getAbsolutePath());
+                    }
                 }
             }
         }

@@ -35,11 +35,13 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 /**
  * Fragment responsible for displaying, managing, syncing, renaming, deleting,
  * and opening student locker files stored both locally and in the cloud.
  */
+@SuppressWarnings({"TextBlockMigration", "ReassignedVariable", "FieldCanBeLocal"})
 public class FilesFragment extends Fragment {
 
     // Logcat tag for debugging
@@ -66,7 +68,7 @@ public class FilesFragment extends Fragment {
     private ListenerRegistration syncListener;
 
     // Currently selected file category filter
-    private String activeCategory = FileModel.DEFAULT_CATEGORY;
+    private final String activeCategory = FileModel.DEFAULT_CATEGORY;
 
     /**
      * ActivityResultLauncher to handle file picker result and trigger local/cloud saving.
@@ -643,9 +645,7 @@ public class FilesFragment extends Fragment {
         if (displayName != null) return displayName;
 
         String pathName = lastPathSegment(uri.getPath());
-        if (pathName != null) return pathName;
-
-        return DEFAULT_FILE_NAME + System.currentTimeMillis();
+        return Objects.requireNonNullElseGet(pathName, () -> DEFAULT_FILE_NAME + System.currentTimeMillis());
     }
 
     /**
@@ -706,6 +706,7 @@ public class FilesFragment extends Fragment {
      * @param uri Target Uri.
      * @return true if content scheme, false otherwise.
      */
+    @SuppressWarnings("BooleanMethodIsAlwaysInverted")
     private boolean isContentUri(Uri uri) {
         return CONTENT_SCHEME.equals(uri.getScheme());
     }
@@ -751,6 +752,7 @@ public class FilesFragment extends Fragment {
     /**
      * Snapshot container of metadata about a user-selected file.
      */
+    @SuppressWarnings("ClassCanBeRecord")
     private static final class SelectedFile {
         final Uri uri;
         final String name;

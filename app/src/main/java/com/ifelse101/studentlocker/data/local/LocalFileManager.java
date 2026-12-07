@@ -16,10 +16,12 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 
 /**
  * Handles offline / local storage management for student locker files and folders.
  */
+@SuppressWarnings({"TextBlockMigration", "ReassignedVariable", "IfCanBeSwitch", "ClassCanBeRecord", "UnusedReturnValue", "unused", "WhileLoopReplaceableByDoWhile"})
 public class LocalFileManager {
 
     private static final String TAG = "LocalFileManager";
@@ -89,8 +91,8 @@ public class LocalFileManager {
             return targetFile;
         } catch (Exception e) {
             Log.e(TAG, "Error saving file locally: " + sanitizedFileName, e);
-            if (targetFile.exists()) {
-                targetFile.delete();
+            if (targetFile.exists() && !targetFile.delete()) {
+                Log.w(TAG, "Failed to delete incomplete file: " + targetFile.getAbsolutePath());
             }
             return null;
         }
@@ -131,7 +133,7 @@ public class LocalFileManager {
     public FileModel toFileModel(File baseDir, File file) {
         String category = FileModel.DEFAULT_CATEGORY;
         File parent = file.getParentFile();
-        if (parent != null && !parent.equals(baseDir)) {
+        if (parent != null && !Objects.equals(parent, baseDir)) {
             category = parent.getName();
         }
 
@@ -287,13 +289,17 @@ public class LocalFileManager {
             if (child.isDirectory()) {
                 deleteContentsRecursively(child);
             }
-            child.delete();
+            boolean deleted = child.delete();
+            if (!deleted) {
+                Log.w(TAG, "Failed to delete file: " + child.getAbsolutePath());
+            }
         }
     }
 
     /**
      * Sanitizes input strings against path traversal vulnerabilities.
      */
+    @SuppressWarnings("ConstantConditions")
     private String sanitizeName(@NonNull String input) {
         if (input == null) return "";
         String clean = input.trim().replaceAll("[\\\\/:*?\"<>|]", "_");
@@ -316,19 +322,22 @@ public class LocalFileManager {
         }
 
         int count = 1;
-        while (file.exists()) {
+        do {
             file = new File(parentDir, nameWithoutExt + " (" + count + ")" + ext);
             count++;
-        }
+        } while (file.exists());
         return file;
     }
 
     private void copyToFile(InputStream source, File target) throws IOException {
         try (FileOutputStream output = new FileOutputStream(target)) {
             byte[] buffer = new byte[COPY_BUFFER_SIZE];
-            int bytesRead;
-            while ((bytesRead = source.read(buffer)) != -1) {
-                output.write(buffer, 0, bytesRead);
+            int bytesRead = source.read(buffer);
+            if (bytesRead != -1) {
+                do {
+                    output.write(buffer, 0, bytesRead);
+                    bytesRead = source.read(buffer);
+                } while (bytesRead != -1);
             }
             output.flush();
         }

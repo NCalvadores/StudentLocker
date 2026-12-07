@@ -38,6 +38,7 @@ import java.util.concurrent.Executors;
  * (an S3-compatible cloud object storage) organized into user and category directories.
  * Path structure: 'StudentLocker/{userId}/{category}/{timestamp}_{fileName}'.
  */
+@SuppressWarnings({"TextBlockMigration", "ReassignedVariable", "ForLoopReplaceableByWhile"})
 public class FileUploadManager {
 
     // Logcat tag for debugging upload operations
@@ -53,7 +54,7 @@ public class FileUploadManager {
     public static String R2_BUCKET_NAME = BuildConfig.R2_BUCKET_NAME;
 
     /**
-     * Optional public domain for direct file access (e.g. "https://pub-xxx.r2.dev").
+     * Optional public domain for direct file access.
      * If left blank, presigned S3 URLs valid for 7 days are automatically generated.
      */
     public static String R2_PUBLIC_DOMAIN = BuildConfig.R2_PUBLIC_DOMAIN;
@@ -79,6 +80,7 @@ public class FileUploadManager {
          *
          * @param percent Double value between 0.0 and 100.0 representing completion percentage.
          */
+        @SuppressWarnings("unused")
         void onProgress(double percent);
 
         /**
@@ -112,6 +114,7 @@ public class FileUploadManager {
      * @param fileName Target name of the file.
      * @param callback Callback to receive upload outcome.
      */
+    @SuppressWarnings("unused")
     public void uploadFile(@NonNull Uri fileUri, @NonNull String fileName, @NonNull UploadCallback callback) {
         uploadFile(fileUri, fileName, FileModel.DEFAULT_CATEGORY, callback);
     }
@@ -161,6 +164,7 @@ public class FileUploadManager {
      * @return Resolved download URL for the uploaded file.
      * @throws Exception If temporary file creation or network PUT request fails.
      */
+    @SuppressWarnings("deprecation")
     private String runR2Upload(Uri fileUri, String fileName, String category, String userId) throws Exception {
         // Log warning if credentials are still placeholder defaults
         if ("YOUR_CLOUDFLARE_ACCOUNT_ID".equals(R2_ACCOUNT_ID) || "YOUR_R2_ACCESS_KEY_ID".equals(R2_ACCESS_KEY_ID)) {
@@ -235,9 +239,12 @@ public class FileUploadManager {
             try (OutputStream os = connection.getOutputStream();
                  FileInputStream fis = new FileInputStream(file)) {
                 byte[] buffer = new byte[8192];
-                int bytesRead;
-                while ((bytesRead = fis.read(buffer)) != -1) {
-                    os.write(buffer, 0, bytesRead);
+                int bytesRead = fis.read(buffer);
+                if (bytesRead != -1) {
+                    do {
+                        os.write(buffer, 0, bytesRead);
+                        bytesRead = fis.read(buffer);
+                    } while (bytesRead != -1);
                 }
                 os.flush();
             }
@@ -245,19 +252,7 @@ public class FileUploadManager {
             // Verify HTTP response status
             int responseCode = connection.getResponseCode();
             if (responseCode < 200 || responseCode >= 300) {
-                String errorResponseBody = "";
-                try (InputStream es = connection.getErrorStream()) {
-                    if (es != null) {
-                        ByteArrayOutputStream baos = new ByteArrayOutputStream();
-                        byte[] buf = new byte[1024];
-                        int n;
-                        while ((n = es.read(buf)) != -1) {
-                            baos.write(buf, 0, n);
-                        }
-                        errorResponseBody = baos.toString("UTF-8");
-                    }
-                } catch (Exception ignored) { }
-
+                String errorResponseBody = readErrorResponseBody(connection);
                 Log.e(TAG, "R2 Upload failed with HTTP " + responseCode + ": " + errorResponseBody);
                 throw new IOException("Cloudflare R2 upload failed (HTTP " + responseCode + "): " + errorResponseBody);
             }
@@ -265,6 +260,21 @@ public class FileUploadManager {
         } finally {
             connection.disconnect();
         }
+    }
+
+    @SuppressWarnings("CharsetObjectCanBeUsed")
+    private String readErrorResponseBody(HttpURLConnection connection) {
+        try (InputStream es = connection.getErrorStream()) {
+            if (es != null) {
+                ByteArrayOutputStream baos = new ByteArrayOutputStream();
+                byte[] buf = new byte[1024];
+                for (int n = es.read(buf); n != -1; n = es.read(buf)) {
+                    baos.write(buf, 0, n);
+                }
+                return baos.toString("UTF-8");
+            }
+        } catch (Exception ignored) { }
+        return "";
     }
 
     /**
@@ -311,8 +321,7 @@ public class FileUploadManager {
         try (InputStream inputStream = openInputStream(uri);
              FileOutputStream outputStream = new FileOutputStream(tempFile)) {
             byte[] buffer = new byte[8192];
-            int bytesRead;
-            while ((bytesRead = inputStream.read(buffer)) != -1) {
+            for (int bytesRead = inputStream.read(buffer); bytesRead != -1; bytesRead = inputStream.read(buffer)) {
                 outputStream.write(buffer, 0, bytesRead);
             }
             outputStream.flush();
