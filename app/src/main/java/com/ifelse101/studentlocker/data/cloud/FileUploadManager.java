@@ -13,71 +13,120 @@ import com.amazonaws.HttpMethod;
 import com.amazonaws.auth.AWSCredentials;
 import com.amazonaws.auth.BasicAWSCredentials;
 import com.amazonaws.services.s3.AmazonS3Client;
+import com.amazonaws.services.s3.S3ClientOptions;
 import com.amazonaws.services.s3.model.GeneratePresignedUrlRequest;
-import com.amazonaws.services.s3.model.ObjectMetadata;
-import com.amazonaws.services.s3.model.PutObjectRequest;
 import com.google.firebase.auth.FirebaseAuth;
 import com.google.firebase.auth.FirebaseUser;
+import com.ifelse101.studentlocker.BuildConfig;
 import com.ifelse101.studentlocker.model.FileModel;
 
+import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
+import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
 import java.util.Date;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * Handles uploading files directly to Cloudflare R2 (S3-compatible object storage)
- * organized into user folders and custom category subfolders under 'users/{uid}/{category}/'.
+ * Handles uploading local student locker files asynchronously directly to Cloudflare R2
+ * (an S3-compatible cloud object storage) organized into user and category directories.
+ * Path structure: 'StudentLocker/{userId}/{category}/{timestamp}_{fileName}'.
  */
 public class FileUploadManager {
 
+    // Logcat tag for debugging upload operations
     private static final String TAG = "FileUploadManager";
 
-    // Cloudflare R2 Credentials & Configuration
-    // Replace placeholders with your actual Cloudflare R2 details
-    public static String R2_ACCOUNT_ID = "YOUR_CLOUDFLARE_ACCOUNT_ID";
-    public static String R2_ACCESS_KEY_ID = "YOUR_R2_ACCESS_KEY_ID";
-    public static String R2_SECRET_ACCESS_KEY = "YOUR_R2_SECRET_ACCESS_KEY";
-    public static String R2_BUCKET_NAME = "student-locker";
+    // Cloudflare R2 Account ID read from BuildConfig / local.properties
+    public static String R2_ACCOUNT_ID = BuildConfig.R2_ACCOUNT_ID;
+    // Cloudflare R2 Access Key ID
+    public static String R2_ACCESS_KEY_ID = BuildConfig.R2_ACCESS_KEY_ID;
+    // Cloudflare R2 Secret Access Key
+    public static String R2_SECRET_ACCESS_KEY = BuildConfig.R2_SECRET_ACCESS_KEY;
+    // Cloudflare R2 Target Bucket Name
+    public static String R2_BUCKET_NAME = BuildConfig.R2_BUCKET_NAME;
 
     /**
-     * Optional public domain for direct file access (e.g., "https://pub-xxx.r2.dev" or "https://storage.yourdomain.com").
-     * If left blank or null, S3 presigned URLs valid for 7 days will be generated automatically.
+     * Optional public domain for direct file access (e.g. "https://pub-xxx.r2.dev").
+     * If left blank, presigned S3 URLs valid for 7 days are automatically generated.
      */
-    public static String R2_PUBLIC_DOMAIN = "";
+    public static String R2_PUBLIC_DOMAIN = BuildConfig.R2_PUBLIC_DOMAIN;
 
+    // Default MIME type fallback for unknown binary file streams
     private static final String DEFAULT_MIME_TYPE = "application/octet-stream";
-    private static final String NOT_SIGNED_IN_MESSAGE =
-            "User must be signed in to upload files.";
+    // Error message when attempting upload while unauthenticated
+    private static final String NOT_SIGNED_IN_MESSAGE = "User must be signed in to upload files.";
 
+    // Application context reference
     private final Context context;
+    // Background single-thread executor Service for non-blocking network I/O
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
+    // Handler bound to the main UI thread for posting callback results
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
 
+    /**
+     * Interface callback for reporting upload progress, successful completion, or failure.
+     */
     public interface UploadCallback {
+        /**
+         * Called periodically to report upload progress percentage.
+         *
+         * @param percent Double value between 0.0 and 100.0 representing completion percentage.
+         */
         void onProgress(double percent);
+
+        /**
+         * Called on the main UI thread when upload completes successfully.
+         *
+         * @param downloadUrl Public or presigned HTTPS URL to retrieve the uploaded file.
+         */
         void onSuccess(String downloadUrl);
+
+        /**
+         * Called on the main UI thread when the upload encounters an error.
+         *
+         * @param e Exception detailing the error cause.
+         */
         void onError(Exception e);
     }
 
+    /**
+     * Constructs a FileUploadManager with the application context.
+     *
+     * @param context Application context used for ContentResolver operations.
+     */
     public FileUploadManager(@NonNull Context context) {
         this.context = context.getApplicationContext();
     }
 
     /**
-     * Uploads a file to the default category in Cloudflare R2 storage.
+     * Uploads a file to the default 'General' category folder in Cloudflare R2 storage.
+     *
+     * @param fileUri  Local content Uri of the file to upload.
+     * @param fileName Target name of the file.
+     * @param callback Callback to receive upload outcome.
      */
     public void uploadFile(@NonNull Uri fileUri, @NonNull String fileName, @NonNull UploadCallback callback) {
         uploadFile(fileUri, fileName, FileModel.DEFAULT_CATEGORY, callback);
     }
 
     /**
-     * Uploads a file to a custom category folder on Cloudflare R2.
+     * Uploads a file asynchronously to a specific user category folder in Cloudflare R2.
+     *
+     * @param fileUri  Local content Uri of the file.
+     * @param fileName Display file name.
+     * @param category Target folder category name (e.g., "Math", "General").
+     * @param callback Callback to handle success/error on main thread.
      */
     public void uploadFile(@NonNull Uri fileUri, @NonNull String fileName,
                            @Nullable String category, @NonNull UploadCallback callback) {
+        // Verify user is currently signed in
         FirebaseUser currentUser = FirebaseAuth.getInstance().getCurrentUser();
         if (currentUser == null) {
             callback.onError(new IllegalStateException(NOT_SIGNED_IN_MESSAGE));
@@ -86,44 +135,76 @@ public class FileUploadManager {
 
         String userId = currentUser.getUid();
         String targetCategory = normalizeCategory(category);
+
+        // Execute network upload on background thread pool
         executor.execute(() -> {
             try {
+                // Perform S3 presigned PUT URL generation and HTTP streaming upload to R2
                 String downloadUrl = runR2Upload(fileUri, fileName, targetCategory, userId);
+                // Post success result to main thread
                 mainHandler.post(() -> callback.onSuccess(downloadUrl));
             } catch (Exception e) {
                 Log.e(TAG, "Error uploading file to Cloudflare R2 bucket", e);
+                // Post error result to main thread
                 mainHandler.post(() -> callback.onError(e));
             }
         });
     }
 
+    /**
+     * Internal implementation of the Cloudflare R2 S3 direct upload workflow.
+     *
+     * @param fileUri  Source Uri.
+     * @param fileName Target file name.
+     * @param category Directory category.
+     * @param userId   Firebase User UID.
+     * @return Resolved download URL for the uploaded file.
+     * @throws Exception If temporary file creation or network PUT request fails.
+     */
     private String runR2Upload(Uri fileUri, String fileName, String category, String userId) throws Exception {
+        // Log warning if credentials are still placeholder defaults
         if ("YOUR_CLOUDFLARE_ACCOUNT_ID".equals(R2_ACCOUNT_ID) || "YOUR_R2_ACCESS_KEY_ID".equals(R2_ACCESS_KEY_ID)) {
             Log.w(TAG, "Cloudflare R2 credentials are set to placeholder values. Please configure R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, and R2_BUCKET_NAME.");
         }
 
+        // Initialize AWS S3 client configured for Cloudflare R2 endpoint
         AWSCredentials credentials = new BasicAWSCredentials(R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY);
         AmazonS3Client s3Client = new AmazonS3Client(credentials);
 
         String endpoint = "https://" + R2_ACCOUNT_ID + ".r2.cloudflarestorage.com";
         s3Client.setEndpoint(endpoint);
 
-        // Path structure: StudentLocker/<user_id>/<category>/<timestamp>_<fileName>
+        // Enable Path-Style access required by Cloudflare R2 S3 API compatibility
+        S3ClientOptions clientOptions = S3ClientOptions.builder()
+                .setPathStyleAccess(true)
+                .build();
+        s3Client.setS3ClientOptions(clientOptions);
+
+        // Build target object key path: StudentLocker/{userId}/{category}/{timestamp}_{fileName}
         String s3Key = "StudentLocker/" + userId + "/" + category + "/" + System.currentTimeMillis() + "_" + fileName;
 
+        // Create temporary disk file from source Uri for byte streaming
         File tempFile = createTempFileFromUri(fileUri, fileName);
+        String mimeType = resolveMimeType(fileUri);
+
         try {
-            ObjectMetadata metadata = new ObjectMetadata();
-            metadata.setContentType(resolveMimeType(fileUri));
-            metadata.setContentLength(tempFile.length());
+            // Generate presigned PUT URL valid for 15 minutes for direct HTTP upload
+            Date expiration = new Date(System.currentTimeMillis() + 15 * 60 * 1000);
+            GeneratePresignedUrlRequest presignedPutRequest =
+                    new GeneratePresignedUrlRequest(R2_BUCKET_NAME, s3Key)
+                            .withMethod(HttpMethod.PUT)
+                            .withExpiration(expiration);
+            presignedPutRequest.setContentType(mimeType);
 
-            PutObjectRequest putRequest = new PutObjectRequest(R2_BUCKET_NAME, s3Key, tempFile);
-            putRequest.setMetadata(metadata);
+            String uploadUrl = s3Client.generatePresignedUrl(presignedPutRequest).toString();
 
-            s3Client.putObject(putRequest);
+            // Perform direct HTTP PUT streaming to Cloudflare R2 endpoint
+            uploadFileToPresignedUrl(uploadUrl, tempFile, mimeType);
 
+            // Resolve accessible download URL (public domain or presigned GET URL)
             return resolveR2DownloadUrl(s3Client, s3Key);
         } finally {
+            // Always clean up temporary upload file from disk
             if (tempFile.exists()) {
                 boolean deleted = tempFile.delete();
                 if (!deleted) {
@@ -133,8 +214,70 @@ public class FileUploadManager {
         }
     }
 
+    /**
+     * Executes direct HTTP PUT stream transfer to the S3 presigned URL.
+     *
+     * @param uploadUrl   Presigned S3 PUT URL.
+     * @param file        Local temp file to upload.
+     * @param contentType MIME type string.
+     * @throws Exception If connection fails or server returns non-2xx HTTP code.
+     */
+    private void uploadFileToPresignedUrl(String uploadUrl, File file, String contentType) throws Exception {
+        URL url = new URL(uploadUrl);
+        HttpURLConnection connection = (HttpURLConnection) url.openConnection();
+        try {
+            connection.setDoOutput(true);
+            connection.setRequestMethod("PUT");
+            connection.setRequestProperty("Content-Type", contentType);
+            connection.setFixedLengthStreamingMode(file.length());
+
+            // Stream file bytes over HTTP connection output stream
+            try (OutputStream os = connection.getOutputStream();
+                 FileInputStream fis = new FileInputStream(file)) {
+                byte[] buffer = new byte[8192];
+                int bytesRead;
+                while ((bytesRead = fis.read(buffer)) != -1) {
+                    os.write(buffer, 0, bytesRead);
+                }
+                os.flush();
+            }
+
+            // Verify HTTP response status
+            int responseCode = connection.getResponseCode();
+            if (responseCode < 200 || responseCode >= 300) {
+                String errorResponseBody = "";
+                try (InputStream es = connection.getErrorStream()) {
+                    if (es != null) {
+                        ByteArrayOutputStream baos = new ByteArrayOutputStream();
+                        byte[] buf = new byte[1024];
+                        int n;
+                        while ((n = es.read(buf)) != -1) {
+                            baos.write(buf, 0, n);
+                        }
+                        errorResponseBody = baos.toString("UTF-8");
+                    }
+                } catch (Exception ignored) { }
+
+                Log.e(TAG, "R2 Upload failed with HTTP " + responseCode + ": " + errorResponseBody);
+                throw new IOException("Cloudflare R2 upload failed (HTTP " + responseCode + "): " + errorResponseBody);
+            }
+            Log.d(TAG, "R2 Upload succeeded with HTTP " + responseCode);
+        } finally {
+            connection.disconnect();
+        }
+    }
+
+    /**
+     * Resolves accessible download URL for an uploaded R2 file object.
+     *
+     * @param s3Client AmazonS3Client instance.
+     * @param s3Key    Target S3 object key.
+     * @return Public domain URL if configured, or 7-day presigned GET URL.
+     */
     private String resolveR2DownloadUrl(AmazonS3Client s3Client, String s3Key) {
-        if (R2_PUBLIC_DOMAIN != null && !R2_PUBLIC_DOMAIN.trim().isEmpty()) {
+        // Return direct URL if custom public domain is configured
+        if (R2_PUBLIC_DOMAIN != null && !R2_PUBLIC_DOMAIN.trim().isEmpty()
+                && !R2_PUBLIC_DOMAIN.contains("r2.cloudflarestorage.com")) {
             String base = R2_PUBLIC_DOMAIN.trim();
             if (base.endsWith("/")) {
                 base = base.substring(0, base.length() - 1);
@@ -142,8 +285,9 @@ public class FileUploadManager {
             return base + "/" + s3Key;
         }
 
+        // Generate 7-day presigned GET URL fallback
         Date expiration = new Date();
-        long expTimeMillis = expiration.getTime() + (7L * 24 * 60 * 60 * 1000); // Presigned URL valid for 7 days
+        long expTimeMillis = expiration.getTime() + (7L * 24 * 60 * 60 * 1000);
         expiration.setTime(expTimeMillis);
 
         GeneratePresignedUrlRequest generatePresignedUrlRequest =
@@ -154,6 +298,14 @@ public class FileUploadManager {
         return s3Client.generatePresignedUrl(generatePresignedUrlRequest).toString();
     }
 
+    /**
+     * Copies Uri stream content into a temporary file in app's cache directory.
+     *
+     * @param uri      Source Content Uri.
+     * @param fileName Target file name.
+     * @return File object referencing the created temporary cache file.
+     * @throws Exception If input stream cannot be read or file cannot be written.
+     */
     private File createTempFileFromUri(Uri uri, String fileName) throws Exception {
         File tempFile = File.createTempFile("r2_upload_", "_" + fileName, context.getCacheDir());
         try (InputStream inputStream = openInputStream(uri);
@@ -168,11 +320,24 @@ public class FileUploadManager {
         return tempFile;
     }
 
+    /**
+     * Normalizes category string, returning default 'General' category if null or blank.
+     *
+     * @param category Input category string.
+     * @return Sanitized category string.
+     */
     private String normalizeCategory(@Nullable String category) {
         boolean isBlank = category == null || category.trim().isEmpty();
         return isBlank ? FileModel.DEFAULT_CATEGORY : category.trim();
     }
 
+    /**
+     * Opens an InputStream for the given Uri via ContentResolver.
+     *
+     * @param fileUri Target Content Uri.
+     * @return Opened InputStream.
+     * @throws Exception If ContentResolver returns null stream.
+     */
     private InputStream openInputStream(Uri fileUri) throws Exception {
         InputStream inputStream = context.getContentResolver().openInputStream(fileUri);
         if (inputStream == null) {
@@ -181,6 +346,12 @@ public class FileUploadManager {
         return inputStream;
     }
 
+    /**
+     * Resolves MIME type for a given Content Uri.
+     *
+     * @param fileUri Content Uri.
+     * @return Resolved MIME type string or fallback application/octet-stream.
+     */
     private String resolveMimeType(Uri fileUri) {
         String mimeType = context.getContentResolver().getType(fileUri);
         boolean isMissing = mimeType == null || mimeType.isEmpty();
