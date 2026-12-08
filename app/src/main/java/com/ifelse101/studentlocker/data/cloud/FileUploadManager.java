@@ -44,13 +44,12 @@ public class FileUploadManager {
     // Logcat tag for debugging upload operations
     private static final String TAG = "FileUploadManager";
 
-    // Cloudflare R2 Account ID read from BuildConfig / local.properties
     public static String R2_ACCOUNT_ID = BuildConfig.R2_ACCOUNT_ID;
-    // Cloudflare R2 Access Key ID
+
     public static String R2_ACCESS_KEY_ID = BuildConfig.R2_ACCESS_KEY_ID;
-    // Cloudflare R2 Secret Access Key
+
     public static String R2_SECRET_ACCESS_KEY = BuildConfig.R2_SECRET_ACCESS_KEY;
-    // Cloudflare R2 Target Bucket Name
+
     public static String R2_BUCKET_NAME = BuildConfig.R2_BUCKET_NAME;
 
     /**
@@ -61,7 +60,6 @@ public class FileUploadManager {
 
     // Default MIME type fallback for unknown binary file streams
     private static final String DEFAULT_MIME_TYPE = "application/octet-stream";
-    // Error message when attempting upload while unauthenticated
     private static final String NOT_SIGNED_IN_MESSAGE = "User must be signed in to upload files.";
 
     // Application context reference

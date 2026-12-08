@@ -27,18 +27,37 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 
+/**
+ * RecyclerView ListAdapter responsible for rendering student locker files in a vertical list
+ * with options to open, rename, sync, or delete items via a PopupMenu.
+ */
+@SuppressWarnings({"TextBlockMigration", "ReassignedVariable", "Convert2SwitchStatement"})
 public class FileAdapter extends ListAdapter<FileModel, FileAdapter.FileViewHolder> {
 
+    // ------------------------------------------------------------------
+    // Interfaces & Listener Callbacks
+    // ------------------------------------------------------------------
+
+    /**
+     * Listener interface for simple file click events.
+     */
     public interface OnFileClickListener {
         void onFileClick(FileModel file);
     }
 
+    /**
+     * Comprehensive action listener interface for file open, rename, delete, and sync actions.
+     */
     public interface OnFileActionListener {
         void onFileClick(FileModel file);
         void onFileRename(FileModel file);
         void onFileDelete(FileModel file);
         void onFileSync(FileModel file);
     }
+
+    // ------------------------------------------------------------------
+    // Constants & DiffUtil Callback
+    // ------------------------------------------------------------------
 
     private static final String UNNAMED_FILE = "Unnamed File";
     private static final String DETAILS_SEPARATOR = " • ";
@@ -52,6 +71,9 @@ public class FileAdapter extends ListAdapter<FileModel, FileAdapter.FileViewHold
     @Nullable
     private OnFileActionListener actionListener;
 
+    /**
+     * DiffUtil callback for calculating item list differences efficiently.
+     */
     private static final DiffUtil.ItemCallback<FileModel> DIFF_CALLBACK =
             new DiffUtil.ItemCallback<FileModel>() {
                 @Override
@@ -69,10 +91,22 @@ public class FileAdapter extends ListAdapter<FileModel, FileAdapter.FileViewHold
                 }
             };
 
+    /**
+     * Default constructor initializing ListAdapter with DiffUtil item callback.
+     */
     public FileAdapter() {
         super(DIFF_CALLBACK);
     }
 
+    // ------------------------------------------------------------------
+    // Listener Mutators & Data Setters
+    // ------------------------------------------------------------------
+
+    /**
+     * Sets a simplified click listener for file open actions.
+     *
+     * @param listener Callback for item click.
+     */
     public void setOnFileClickListener(@Nullable OnFileClickListener listener) {
         if (listener == null) {
             this.actionListener = null;
@@ -95,13 +129,27 @@ public class FileAdapter extends ListAdapter<FileModel, FileAdapter.FileViewHold
         }
     }
 
+    /**
+     * Sets full action listener for file open, rename, delete, and sync actions.
+     *
+     * @param listener Callback implementation.
+     */
     public void setOnFileActionListener(@Nullable OnFileActionListener listener) {
         this.actionListener = listener;
     }
 
+    /**
+     * Submits a new list of FileModel items to the ListAdapter.
+     *
+     * @param newFiles List of file records to display.
+     */
     public void setFiles(@Nullable List<FileModel> newFiles) {
         submitList(newFiles == null ? null : new ArrayList<>(newFiles));
     }
+
+    // ------------------------------------------------------------------
+    // RecyclerView Adapter Lifecycle Methods
+    // ------------------------------------------------------------------
 
     @NonNull
     @Override
@@ -116,6 +164,13 @@ public class FileAdapter extends ListAdapter<FileModel, FileAdapter.FileViewHold
         holder.bind(getItem(position), actionListener);
     }
 
+    // ------------------------------------------------------------------
+    // ViewHolder Class & UI Helpers
+    // ------------------------------------------------------------------
+
+    /**
+     * ViewHolder for file list item views and popup action menu management.
+     */
     static class FileViewHolder extends RecyclerView.ViewHolder {
         private final TextView tvFileName;
         private final TextView tvFileDetails;
@@ -132,6 +187,12 @@ public class FileAdapter extends ListAdapter<FileModel, FileAdapter.FileViewHold
             btnFileMenu = itemView.findViewById(R.id.btnFileMenu);
         }
 
+        /**
+         * Binds FileModel properties to view widgets and attaches click & menu listeners.
+         *
+         * @param file     Target FileModel object.
+         * @param listener Action listener callback.
+         */
         void bind(@NonNull FileModel file, @Nullable OnFileActionListener listener) {
             Context context = itemView.getContext();
 
@@ -149,6 +210,9 @@ public class FileAdapter extends ListAdapter<FileModel, FileAdapter.FileViewHold
             btnFileMenu.setOnClickListener(v -> showPopupMenu(v.getContext(), btnFileMenu, file, listener));
         }
 
+        /**
+         * Displays popup overflow menu with Open, Rename, Sync, and Delete options.
+         */
         private void showPopupMenu(Context context, View anchor, FileModel file, @Nullable OnFileActionListener listener) {
             PopupMenu popup = new PopupMenu(context, anchor);
             Menu menu = popup.getMenu();
@@ -183,6 +247,9 @@ public class FileAdapter extends ListAdapter<FileModel, FileAdapter.FileViewHold
             popup.show();
         }
 
+        /**
+         * Renders cloud sync status badge icon and label (Cloud Synced vs Local Only).
+         */
         private void bindSyncState(Context context, FileModel file) {
             if (file.isSynced()) {
                 imgSyncStatus.setImageResource(R.drawable.ic_cloud_done);
@@ -198,11 +265,17 @@ public class FileAdapter extends ListAdapter<FileModel, FileAdapter.FileViewHold
             }
         }
 
+        /**
+         * Returns file name string or fallback title.
+         */
         private String displayNameOf(FileModel file) {
             String name = file.getFileName();
             return name != null && !name.trim().isEmpty() ? name : UNNAMED_FILE;
         }
 
+        /**
+         * Formats file detail text (Category, file size, relative time).
+         */
         private String buildDetails(Context context, FileModel file) {
             String category = file.getCategory() != null ? file.getCategory() : FileModel.DEFAULT_CATEGORY;
             String size = Formatter.formatShortFileSize(context, file.getSizeBytes());
