@@ -6,7 +6,7 @@ This document details the internal architecture, component responsibilities, dat
 
 ---
 
-## 🏛️ High-Level Architectural Pattern
+## 🏛️ Architectural Pattern
 
 Student Locker follows a clean modular architecture separating the **UI View Layer** (Activities, Fragments, ListAdapters, ViewHolders), **Data Layer** (Local Storage, Cloudflare R2 S3 Uploads, Firestore Metadata Sync), **Domain Models**, and **System Utilities**.
 
