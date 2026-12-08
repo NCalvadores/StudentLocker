@@ -21,6 +21,7 @@ import androidx.recyclerview.widget.RecyclerView;
 
 import com.ifelse101.studentlocker.R;
 import com.ifelse101.studentlocker.model.FileModel;
+import com.ifelse101.studentlocker.util.FileMerger;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -55,8 +56,7 @@ public class FileAdapter extends ListAdapter<FileModel, FileAdapter.FileViewHold
             new DiffUtil.ItemCallback<FileModel>() {
                 @Override
                 public boolean areItemsTheSame(@NonNull FileModel oldItem, @NonNull FileModel newItem) {
-                    return Objects.equals(oldItem.getFileId(), newItem.getFileId())
-                            || (oldItem.getFileName() != null && oldItem.getFileName().equals(newItem.getFileName()));
+                    return FileMerger.keyOf(oldItem).equals(FileMerger.keyOf(newItem));
                 }
 
                 @Override

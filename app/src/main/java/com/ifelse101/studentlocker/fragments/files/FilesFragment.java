@@ -28,13 +28,11 @@ import com.ifelse101.studentlocker.data.cloud.FileUploadManager;
 import com.ifelse101.studentlocker.data.cloud.FirebaseSyncManager;
 import com.ifelse101.studentlocker.data.local.LocalFileManager;
 import com.ifelse101.studentlocker.model.FileModel;
+import com.ifelse101.studentlocker.util.FileMerger;
 import com.ifelse101.studentlocker.util.FileOpenHelper;
 
 import java.io.File;
-import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
 
 /**
@@ -253,32 +251,7 @@ public class FilesFragment extends Fragment {
      * @param cloudFiles List of files fetched from Firebase Firestore.
      */
     private void loadAndMergeFiles(@Nullable List<FileModel> cloudFiles) {
-        List<FileModel> localFiles = localFileManager.getLocalFileModels();
-        Map<String, FileModel> mergedMap = new LinkedHashMap<>();
-
-        // Add cloud file records to map indexed by file name
-        if (cloudFiles != null) {
-            for (FileModel cloudFile : cloudFiles) {
-                String key = cloudFile.getFileName();
-                mergedMap.put(key, cloudFile);
-            }
-        }
-
-        // Merge local disk files into map
-        for (FileModel localFile : localFiles) {
-            String key = localFile.getFileName();
-            if (mergedMap.containsKey(key)) {
-                FileModel existing = mergedMap.get(key);
-                if (existing != null && (existing.getLocalPath() == null || existing.getLocalPath().isEmpty())) {
-                    existing.setLocalPath(localFile.getLocalPath());
-                }
-            } else {
-                mergedMap.put(key, localFile);
-            }
-        }
-
-        // Render merged list in UI
-        renderFiles(new ArrayList<>(mergedMap.values()));
+        renderFiles(FileMerger.merge(cloudFiles, localFileManager.getLocalFileModels()));
     }
 
     /**
@@ -355,7 +328,7 @@ public class FilesFragment extends Fragment {
         if (localCopy != null && localCopy.exists()) {
             // Read auto-sync preference setting
             boolean autoSync = PreferenceManager.getDefaultSharedPreferences(requireContext()).getBoolean("auto_sync", true);
-            boolean isGeneral = selectedFile.category == null || selectedFile.category.trim().isEmpty() || FileModel.DEFAULT_CATEGORY.equalsIgnoreCase(selectedFile.category.trim());
+            boolean isGeneral = FileModel.isGeneralCategory(selectedFile.category);   // or cat / localFile.getCategory()
 
             // If auto-sync is enabled, user signed in, and category is not General -> upload to cloud
             if (autoSync && isSignedIn() && !isGeneral) {
@@ -386,36 +359,53 @@ public class FilesFragment extends Fragment {
                 .setTitle("Delete File")
                 .setMessage("Are you sure you want to delete '" + fileName + "'?")
                 .setPositiveButton("Delete", (dialog, which) -> {
-                    // Delete local file from disk
                     if (file.getLocalPath() != null && !file.getLocalPath().isEmpty()) {
                         localFileManager.deleteLocalFileByPath(file.getLocalPath());
                     }
                     localFileManager.deleteLocalFile(fileName, file.getCategory());
 
-                    // Delete cloud record if file exists in cloud
-                    if (file.getFileId() != null && !file.getFileId().startsWith("local_")) {
-                        firebaseSyncManager.deleteCloudMetadata(file.getFileId(), new FirebaseSyncManager.SyncCallback() {
-                            @Override
-                            public void onSuccess() {
-                                if (!isAdded()) return;
-                                showToast("File deleted.");
-                                loadAndMergeFiles(null);
-                            }
-
-                            @Override
-                            public void onError(Exception e) {
-                                if (!isAdded()) return;
-                                showToast("Local file deleted.");
-                                loadAndMergeFiles(null);
-                            }
-                        });
-                    } else {
+                    boolean inCloud = file.getFileId() != null && !file.getFileId().startsWith("local_");
+                    if (!inCloud) {
                         showToast("File deleted.");
                         loadAndMergeFiles(null);
+                        return;
                     }
+
+                    // 1) delete the object from R2, 2) then delete the Firestore record
+                    fileUploadManager.deleteFile(file.getStorageKey(), new FileUploadManager.DeleteCallback() {
+                        @Override
+                        public void onSuccess() {
+                            deleteCloudRecord(file);
+                        }
+
+                        @Override
+                        public void onError(Exception e) {
+                            Log.w(TAG, "R2 delete failed, removing metadata anyway", e);
+                            deleteCloudRecord(file);
+                        }
+                    });
                 })
                 .setNegativeButton("Cancel", null)
                 .show();
+    }
+
+    private void deleteCloudRecord(FileModel file) {
+        if (!isAdded()) return;
+        firebaseSyncManager.deleteCloudMetadata(file.getFileId(), new FirebaseSyncManager.SyncCallback() {
+            @Override
+            public void onSuccess() {
+                if (!isAdded()) return;
+                showToast("File deleted.");
+                loadAndMergeFiles(null);
+            }
+
+            @Override
+            public void onError(Exception e) {
+                if (!isAdded()) return;
+                showToast("Local file deleted.");
+                loadAndMergeFiles(null);
+            }
+        });
     }
 
     /**
@@ -489,9 +479,7 @@ public class FilesFragment extends Fragment {
             return;
         }
 
-        String cat = file.getCategory();
-        boolean isGeneral = cat == null || cat.trim().isEmpty() || FileModel.DEFAULT_CATEGORY.equalsIgnoreCase(cat.trim());
-        if (isGeneral) {
+        if (FileModel.isGeneralCategory(file.getCategory())) {
             showToast("Files in 'General' category stay local-only.");
             return;
         }
@@ -526,10 +514,7 @@ public class FilesFragment extends Fragment {
                 int generalCount = 0;
 
                 for (FileModel localFile : localFiles) {
-                    String cat = localFile.getCategory();
-                    boolean isGeneral = cat == null || cat.trim().isEmpty() || FileModel.DEFAULT_CATEGORY.equalsIgnoreCase(cat.trim());
-
-                    if (isGeneral) {
+                    if (FileModel.isGeneralCategory(localFile.getCategory())) {
                         generalCount++;
                         continue;
                     }
@@ -583,18 +568,23 @@ public class FilesFragment extends Fragment {
             public void onProgress(double percent) { }
 
             @Override
-            public void onSuccess(String downloadUrl) {
+            public void onSuccess(String downloadUrl, String storageKey) {
                 if (!isAdded()) return;
+
                 file.setDownloadUrl(downloadUrl);
+                file.setStorageKey(storageKey);
                 file.setSynced(true);
                 file.setUpdatedAt(System.currentTimeMillis());
 
-                // Save cloud file metadata record in Firestore
+                if (file.getFileId() != null && file.getFileId().startsWith("local_")) {
+                    file.setFileId(null);
+                }
+
                 firebaseSyncManager.syncMetadataToCloud(file, new FirebaseSyncManager.SyncCallback() {
                     @Override
                     public void onSuccess() {
                         if (!isAdded()) return;
-                        showToast("Synced '" + file.getFileName() + "' to cloud.");
+                        showToast("File uploaded & synced successfully.");
                         loadAndMergeFiles(null);
                     }
 

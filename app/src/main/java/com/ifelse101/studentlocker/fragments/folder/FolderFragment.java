@@ -23,6 +23,7 @@ import com.ifelse101.studentlocker.data.cloud.FirebaseSyncManager;
 import com.ifelse101.studentlocker.data.local.LocalFileManager;
 import com.ifelse101.studentlocker.model.FileModel;
 import com.ifelse101.studentlocker.model.FolderModel;
+import com.ifelse101.studentlocker.util.FileMerger;
 import com.ifelse101.studentlocker.util.FileOpenHelper;
 
 import java.util.ArrayList;
@@ -224,26 +225,7 @@ public class FolderFragment extends Fragment {
     }
 
     private List<FileModel> getAllFilesMerged() {
-        List<FileModel> localFiles = localFileManager.getLocalFileModels();
-        Map<String, FileModel> map = new LinkedHashMap<>();
-
-        for (FileModel cloudFile : currentFiles) {
-            map.put(cloudFile.getFileName(), cloudFile);
-        }
-
-        for (FileModel localFile : localFiles) {
-            String key = localFile.getFileName();
-            if (map.containsKey(key)) {
-                FileModel existing = map.get(key);
-                if (existing != null && (existing.getLocalPath() == null || existing.getLocalPath().isEmpty())) {
-                    existing.setLocalPath(localFile.getLocalPath());
-                }
-            } else {
-                map.put(key, localFile);
-            }
-        }
-
-        return new ArrayList<>(map.values());
+        return FileMerger.merge(currentFiles, localFileManager.getLocalFileModels());
     }
 
     private FolderModel createFolderModel(@Nullable String id, String name, long createdAt, int documentCount) {

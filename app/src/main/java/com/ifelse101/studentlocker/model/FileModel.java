@@ -11,6 +11,9 @@ public class FileModel {
     public static final String DEFAULT_CATEGORY = "General";
 
     private String fileId;
+
+    private String storageKey;
+
     private String fileName;
     private String localPath;
     private String downloadUrl;
@@ -35,6 +38,11 @@ public class FileModel {
         this.updatedAt = updatedAt;
         this.synced = synced;
         this.category = normalizeCategory(category);
+    }
+
+    public static boolean isGeneralCategory(@Nullable String category) {
+        return category == null || category.trim().isEmpty()
+                || DEFAULT_CATEGORY.equalsIgnoreCase(category.trim());
     }
 
     public static String normalizeCategory(@Nullable String category) {
@@ -67,6 +75,9 @@ public class FileModel {
 
     public boolean isSynced() { return synced; }
     public void setSynced(boolean synced) { this.synced = synced; }
+
+    public String getStorageKey() { return storageKey; }
+    public void setStorageKey(String storageKey) { this.storageKey = storageKey; }
 
     public String getCategory() { return category; }
     public void setCategory(String category) { this.category = normalizeCategory(category); }

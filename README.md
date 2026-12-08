@@ -65,7 +65,9 @@ StudentLocker/app/src/main/
 │   │       ├── FileUploadManager.java    <-- Cloudflare R2 (S3-compatible) background uploader
 │   │       └── FirebaseSyncManager.java  <-- Firestore database CRUD & realtime listeners
 │   ├── util/
-│   │   └── FileOpenHelper.java           <-- FileProvider & Intent ACTION_VIEW opener
+│   │   ├── FileOpenHelper.java           <-- FileProvider & Intent ACTION_VIEW opener
+    │   └── FileMerger.java               <-- 
+    │
 │   └── fragments/
 │       ├── home/
 │       │   ├── HomeFragment.java         <-- Storage dashboard, recent files & category list

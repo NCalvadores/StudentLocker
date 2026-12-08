@@ -88,7 +88,7 @@ public class FileUploadManager {
          *
          * @param downloadUrl Public or presigned HTTPS URL to retrieve the uploaded file.
          */
-        void onSuccess(String downloadUrl);
+        void onSuccess(String downloadUrl, String storageKey);
 
         /**
          * Called on the main UI thread when the upload encounters an error.
@@ -143,9 +143,9 @@ public class FileUploadManager {
         executor.execute(() -> {
             try {
                 // Perform S3 presigned PUT URL generation and HTTP streaming upload to R2
-                String downloadUrl = runR2Upload(fileUri, fileName, targetCategory, userId);
+                UploadResult result = runR2Upload(fileUri, fileName, targetCategory, userId);
                 // Post success result to main thread
-                mainHandler.post(() -> callback.onSuccess(downloadUrl));
+                mainHandler.post(() -> callback.onSuccess(result.downloadUrl, result.storageKey));
             } catch (Exception e) {
                 Log.e(TAG, "Error uploading file to Cloudflare R2 bucket", e);
                 // Post error result to main thread
@@ -164,16 +164,13 @@ public class FileUploadManager {
      * @return Resolved download URL for the uploaded file.
      * @throws Exception If temporary file creation or network PUT request fails.
      */
-    @SuppressWarnings("deprecation")
-    private String runR2Upload(Uri fileUri, String fileName, String category, String userId) throws Exception {
+    private UploadResult runR2Upload(Uri fileUri, String fileName, String category, String userId) throws Exception {
         // Log warning if credentials are still placeholder defaults
         if ("YOUR_CLOUDFLARE_ACCOUNT_ID".equals(R2_ACCOUNT_ID) || "YOUR_R2_ACCESS_KEY_ID".equals(R2_ACCESS_KEY_ID)) {
             Log.w(TAG, "Cloudflare R2 credentials are set to placeholder values. Please configure R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, and R2_BUCKET_NAME.");
         }
 
-        // Initialize AWS S3 client configured for Cloudflare R2 endpoint
-        AWSCredentials credentials = new BasicAWSCredentials(R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY);
-        AmazonS3Client s3Client = new AmazonS3Client(credentials);
+        AmazonS3Client s3Client = createS3Client();
 
         String endpoint = "https://" + R2_ACCOUNT_ID + ".r2.cloudflarestorage.com";
         s3Client.setEndpoint(endpoint);
@@ -206,7 +203,8 @@ public class FileUploadManager {
             uploadFileToPresignedUrl(uploadUrl, tempFile, mimeType);
 
             // Resolve accessible download URL (public domain or presigned GET URL)
-            return resolveR2DownloadUrl(s3Client, s3Key);
+            String downloadUrl = resolveR2DownloadUrl(s3Client, s3Key);
+            return new UploadResult(downloadUrl, s3Key);
         } finally {
             // Always clean up temporary upload file from disk
             if (tempFile.exists()) {
@@ -365,5 +363,44 @@ public class FileUploadManager {
         String mimeType = context.getContentResolver().getType(fileUri);
         boolean isMissing = mimeType == null || mimeType.isEmpty();
         return isMissing ? DEFAULT_MIME_TYPE : mimeType;
+    }
+
+    private static final class UploadResult {
+        final String downloadUrl;
+        final String storageKey;
+        UploadResult(String downloadUrl, String storageKey) {
+            this.downloadUrl = downloadUrl;
+            this.storageKey = storageKey;
+        }
+    }
+
+    public interface DeleteCallback {
+        void onSuccess();
+        void onError(Exception e);
+    }
+
+    private AmazonS3Client createS3Client() {
+        AWSCredentials credentials = new BasicAWSCredentials(R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY);
+        AmazonS3Client s3Client = new AmazonS3Client(credentials);
+        s3Client.setEndpoint("https://" + R2_ACCOUNT_ID + ".r2.cloudflarestorage.com");
+        s3Client.setS3ClientOptions(S3ClientOptions.builder().setPathStyleAccess(true).build());
+        return s3Client;
+    }
+
+    /** Deletes the object from R2. Files uploaded before this fix have no key, so there is nothing to delete. */
+    public void deleteFile(@Nullable String storageKey, @NonNull DeleteCallback callback) {
+        if (storageKey == null || storageKey.trim().isEmpty()) {
+            callback.onSuccess();
+            return;
+        }
+        executor.execute(() -> {
+            try {
+                createS3Client().deleteObject(R2_BUCKET_NAME, storageKey);
+                mainHandler.post(callback::onSuccess);
+            } catch (Exception e) {
+                Log.e(TAG, "Error deleting object from R2", e);
+                mainHandler.post(() -> callback.onError(e));
+            }
+        });
     }
 }
