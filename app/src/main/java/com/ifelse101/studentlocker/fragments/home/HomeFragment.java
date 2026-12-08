@@ -37,6 +37,7 @@ import com.google.firebase.firestore.ListenerRegistration;
 import com.ifelse101.studentlocker.R;
 import com.ifelse101.studentlocker.model.FileModel;
 import com.ifelse101.studentlocker.data.cloud.FileUploadManager;
+import com.ifelse101.studentlocker.util.FileMerger;
 import com.ifelse101.studentlocker.util.FileOpenHelper;
 import com.ifelse101.studentlocker.data.local.LocalFileManager;
 import com.ifelse101.studentlocker.model.FolderModel;
@@ -201,8 +202,14 @@ public class HomeFragment extends Fragment {
             public void onSuccess(List<FileModel> files) {
                 if (!isAdded()) return;
                 cachedFiles = files;
-                updateLastSyncTime(System.currentTimeMillis());
                 isSyncing = false;
+                syncFailed = false;
+
+                // Only set it the first time, not on every tab switch
+                if (lastSyncTimestamp == 0) {
+                    updateLastSyncTime(System.currentTimeMillis());
+                }
+
                 renderDashboardData(files);
                 updateSyncStatusDisplay();
             }
@@ -303,26 +310,7 @@ public class HomeFragment extends Fragment {
     }
 
     private List<FileModel> mergeLocalAndCloudFiles(@NonNull List<FileModel> cloudFiles) {
-        List<FileModel> localFiles = localFileManager.getLocalFileModels();
-        Map<String, FileModel> map = new LinkedHashMap<>();
-
-        for (FileModel cloudFile : cloudFiles) {
-            map.put(cloudFile.getFileName(), cloudFile);
-        }
-
-        for (FileModel localFile : localFiles) {
-            String key = localFile.getFileName();
-            if (map.containsKey(key)) {
-                FileModel existing = map.get(key);
-                if (existing != null && (existing.getLocalPath() == null || existing.getLocalPath().isEmpty())) {
-                    existing.setLocalPath(localFile.getLocalPath());
-                }
-            } else {
-                map.put(key, localFile);
-            }
-        }
-
-        return new ArrayList<>(map.values());
+        return FileMerger.merge(cloudFiles, localFileManager.getLocalFileModels());
     }
 
     @NonNull
@@ -446,6 +434,12 @@ public class HomeFragment extends Fragment {
 
         renderDashboardData(cachedFiles);
 
+        if (FileModel.isGeneralCategory(activeCategory)) {
+            Toast.makeText(requireContext(),
+                    "Saved locally in 'General'. General files stay local-only.", Toast.LENGTH_SHORT).show();
+            return;
+        }
+
         FirebaseUser currentUser = FirebaseAuth.getInstance().getCurrentUser();
         if (currentUser == null) {
             Toast.makeText(requireContext(), "Saved locally in '" + activeCategory + "'. Sign in to upload to cloud.", Toast.LENGTH_SHORT).show();
@@ -453,52 +447,42 @@ public class HomeFragment extends Fragment {
         }
 
         SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(requireContext());
-        boolean autoSyncEnabled = prefs.getBoolean("auto_sync", true);
-        if (!autoSyncEnabled) {
-            persistCloudMetadata(fileName, localFile, "", fileSize, uri, false);
+        if (!prefs.getBoolean("auto_sync", true)) {
             Toast.makeText(requireContext(), getString(R.string.auto_sync_off_notice, activeCategory), Toast.LENGTH_SHORT).show();
-            return;
+            return;   // local only, no fake "synced" record in Firestore
         }
 
         final long finalFileSize = fileSize;
         fileUploadManager.uploadFile(uri, fileName, activeCategory, new FileUploadManager.UploadCallback() {
             @Override
-            public void onProgress(double percent) {
-                // Upload progress
-            }
+            public void onProgress(double percent) { }
 
             @Override
-            public void onSuccess(String downloadUrl) {
+            public void onSuccess(String downloadUrl, String storageKey) {
                 if (!isAdded()) return;
-                persistCloudMetadata(fileName, localFile, downloadUrl, finalFileSize, uri, true);
+                persistCloudMetadata(fileName, localFile, downloadUrl, storageKey, finalFileSize, uri);
             }
 
             @Override
             public void onError(Exception e) {
                 if (!isAdded()) return;
-                persistCloudMetadata(fileName, localFile, "", finalFileSize, uri, false);
                 Toast.makeText(requireContext(),
-                        "Saved locally in '" + activeCategory + "'. Cloud storage upload failed.",
+                        "Saved locally in '" + activeCategory + "'. Cloud upload failed.",
                         Toast.LENGTH_SHORT).show();
             }
         });
     }
 
-    private void persistCloudMetadata(String fileName,
-                                     File localFile,
-                                     String downloadUrl,
-                                     long finalFileSize,
-                                     Uri sourceUri,
-                                     boolean uploadSucceeded) {
-        if (localFile == null || !localFile.exists()) {
-            return;
-        }
+    private void persistCloudMetadata(String fileName, File localFile, String downloadUrl,
+                                      String storageKey, long fileSize, Uri sourceUri) {
+        if (localFile == null || !localFile.exists()) return;
 
         FileModel fileModel = new FileModel();
         fileModel.setFileName(fileName);
         fileModel.setLocalPath(localFile.getAbsolutePath());
         fileModel.setDownloadUrl(Objects.requireNonNullElse(downloadUrl, ""));
-        fileModel.setSizeBytes(finalFileSize);
+        fileModel.setStorageKey(storageKey);
+        fileModel.setSizeBytes(fileSize);
         fileModel.setMimeType(requireContext().getContentResolver().getType(sourceUri));
         fileModel.setCategory(activeCategory);
         fileModel.setUpdatedAt(System.currentTimeMillis());
@@ -509,10 +493,8 @@ public class HomeFragment extends Fragment {
                 if (!isAdded()) return;
                 updateLastSyncTime(System.currentTimeMillis());
                 updateSyncStatusDisplay();
-                String message = uploadSucceeded
-                        ? "Document uploaded to '" + activeCategory + "' & synced successfully!"
-                        : "File saved locally in '" + activeCategory + "'.";
-                Toast.makeText(requireContext(), message, Toast.LENGTH_SHORT).show();
+                Toast.makeText(requireContext(),
+                        "Document uploaded to '" + activeCategory + "' & synced successfully!", Toast.LENGTH_SHORT).show();
             }
 
             @Override
